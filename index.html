@@ -103,6 +103,7 @@
   .scale-controls button { min-width:40px; height:40px; border-radius:50%; border:1px solid #d6bf8c88; background:#101b2b; color:#f7e1ae; font-size:1.3rem; }
   .scale-controls button:disabled { opacity:.35; cursor:default; }
   .ornament-item.selected, .video-decor.selected { outline:1px dashed #ffe7af; outline-offset:4px; }
+  .stage.has-selection #tree { touch-action:none; }
   .music-credit { font-size:.72rem; color:#b7c4d3; line-height:1.5; }
   .music-credit a { color:#d8e5ee; }
 </style>
@@ -137,7 +138,7 @@
       <button type="button" data-color="purple" style="--swatch:#ac94d6" aria-label="梦幻紫" aria-pressed="false"></button>
       <button type="button" data-color="gold" style="--swatch:#e1bf70" aria-label="香槟金" aria-pressed="false"></button>
     </div>
-    <p>点选或拖动装饰到树上，拖动可调整位置。</p>
+    <p>选中装饰后可拖动位置。手机双指缩放，电脑滚轮调整大小。</p>
     <div class="assets" aria-label="圣诞装饰">
       <button type="button" class="asset" data-decoration="gingerbread"><span>🧸</span><small>姜饼人</small></button>
       <button type="button" class="asset" data-decoration="hat"><span>🎅</span><small>圣诞帽</small></button>
@@ -389,11 +390,13 @@
     render()
   }
   tree.addEventListener('pointerdown', event => {
+    if (gestureHadPinch) return
     if (drag || !event.isPrimary || event.button !== 0) return
     drag = { id:event.pointerId, x:event.clientX }
     tree.setPointerCapture(event.pointerId)
   })
   tree.addEventListener('pointermove', event => {
+    if (gestureHadPinch) return
     if (!drag || drag.id !== event.pointerId) return
     rotation = (rotation + (event.clientX - drag.x) * .012) % tau
     drag.x = event.clientX
@@ -431,6 +434,48 @@
   let decorations = []
   let selectedItem = null
   let selectedElement = null
+  const touchPointers = new Set()
+  let gestureHadPinch = false
+  let pinchDistance = null
+  stage.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch') return
+    touchPointers.add(event.pointerId)
+    if (touchPointers.size >= 2 && selectedItem) gestureHadPinch = true
+  }, true)
+  function endTouchPointer(event) {
+    if (event.pointerType !== 'touch') return
+    touchPointers.delete(event.pointerId)
+    if (touchPointers.size === 0) {
+      gestureHadPinch = false
+      pinchDistance = null
+    }
+  }
+  stage.addEventListener('pointerup', endTouchPointer, true)
+  stage.addEventListener('pointercancel', endTouchPointer, true)
+  function distanceBetweenTouches(touches) {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+  }
+  stage.addEventListener('touchstart', event => {
+    if (!selectedItem || event.touches.length !== 2) return
+    gestureHadPinch = true
+    pinchDistance = distanceBetweenTouches(event.touches)
+    event.preventDefault()
+  }, {passive:false})
+  stage.addEventListener('touchmove', event => {
+    if (!selectedItem || event.touches.length !== 2 || pinchDistance === null) return
+    const distance = distanceBetweenTouches(event.touches)
+    if (pinchDistance > 0 && distance > 0) resizeDecoration(distance / pinchDistance)
+    pinchDistance = distance
+    event.preventDefault()
+  }, {passive:false})
+  stage.addEventListener('touchend', event => {
+    if (event.touches.length < 2) pinchDistance = null
+  })
+  stage.addEventListener('wheel', event => {
+    if (!selectedItem || event.ctrlKey) return
+    event.preventDefault()
+    resizeDecoration(Math.exp(-event.deltaY * (event.deltaMode === 1 ? .05 : .0015)))
+  }, {passive:false})
   let database
   const decorationArt = {
     gingerbread:'<svg viewBox="0 0 80 80" aria-hidden="true"><path d="M29 27c-5-3-6-7-6-11a17 17 0 0 1 34 0c0 4-2 8-6 11l15 6c7 3 5 13-2 12l-12-3 5 20c2 8-8 11-11 4l-6-13-6 13c-3 7-13 4-11-4l5-20-12 3c-7 1-9-9-2-12z" fill="#c88347" stroke="#ffe3ad" stroke-width="3" stroke-linejoin="round"/><circle cx="34" cy="16" r="2" fill="#fff"/><circle cx="46" cy="16" r="2" fill="#fff"/><path d="M34 23q6 5 12 0" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="40" cy="38" r="2.5" fill="#e84145"/><circle cx="40" cy="46" r="2.5" fill="#fff"/></svg>',
@@ -506,12 +551,12 @@
     ornament.append(remove)
     stage.append(ornament)
     ornament.addEventListener('pointerdown', event => {
-      if (event.target === remove) return
+      if (event.target === remove || gestureHadPinch) return
       selectDecoration(item, ornament)
       ornament.setPointerCapture(event.pointerId)
     })
     ornament.addEventListener('pointermove', event => {
-      if (!ornament.hasPointerCapture(event.pointerId)) return
+      if (gestureHadPinch || !ornament.hasPointerCapture(event.pointerId)) return
       const rect = stage.getBoundingClientRect()
       item.x = Math.max(.1, Math.min(.9, (event.clientX - rect.left) / rect.width))
       item.y = Math.max(.1, Math.min(.9, (event.clientY - rect.top) / rect.height))
@@ -525,6 +570,7 @@
     selectedItem = item
     selectedElement = element
     selectedElement?.classList.add('selected')
+    stage.classList.toggle('has-selection', Boolean(item))
     document.querySelector('#smaller').disabled = !item
     document.querySelector('#larger').disabled = !item
   }
