@@ -99,6 +99,14 @@
   .hero h1 { font-size:clamp(2rem,3.4vw,3.8rem); }
   .ornament-item { width:clamp(38px,4.5vw,60px); height:clamp(38px,4.5vw,60px); }
   .hint { bottom:.05rem; }
+  @media(min-width:801px) {
+    header { padding:.65rem 0; }
+    .hero { padding-top:.15rem; }
+    .hero h1 { font-size:clamp(1.9rem,3vw,3.1rem); }
+    .subtitle { margin:.2rem 0 0; }
+    footer { gap:.15rem; padding:.1rem 0 .45rem; }
+  }
+  main::before { opacity:.7; height:38%; background:radial-gradient(ellipse at 22% 22%,#42d8b78a,transparent 33%),radial-gradient(ellipse at 79% 22%,#bd6cd18a,transparent 34%),radial-gradient(ellipse at 52% 48%,#72c3e06b,transparent 38%); }
   .scale-controls { display:flex; align-items:center; gap:.5rem; margin:0 0 1rem; color:#eadaba; font-size:.85rem; }
   .scale-controls button { min-width:40px; height:40px; border-radius:50%; border:1px solid #d6bf8c88; background:#101b2b; color:#f7e1ae; font-size:1.3rem; }
   .scale-controls button:disabled { opacity:.35; cursor:default; }
@@ -180,6 +188,7 @@
   const colors = {silver:['#b5d2df','#e4f5ff','#739bad','#ffffff'],green:['#68a484','#91cba7','#3b8262','#d2ecc3'],pink:['#d98eae','#ffc4d5','#b95d85','#ffe0e9'],blue:['#7bb8db','#bce8fa','#558eb8','#e1f6ff'],purple:['#aa8bd3','#d4c4f2','#7862a9','#eee5ff'],gold:['#d8ad59','#ffe1a0','#a78040','#fff0c6']}
   const palette = [...colors.silver, '#cedfec', '#ffffff', '#f1d9aa', '#fffef4']
   const particles = []
+  const branches = []
   const flakes = Array.from({ length:115 }, () => ({
     x: random(), y: random(), size: .48 + random() ** 3 * 2.3,
     speed: .012 + random() * .042, phase: random() * tau
@@ -209,6 +218,14 @@
   }
   for (let i = 0; i < 160; i++) {
     particle(random() * tau, 1 + random() * .068, .034 * random(), .3 + random() * .8, i % 3 === 0 ? 4 : 2)
+  }
+  for (let tier = 0; tier < 24; tier++) {
+    const y = .105 + tier * .038
+    const count = 14 + Math.floor(y * 21)
+    for (let j = 0; j < count; j++) {
+      const angle = j / count * tau + tier * 1.71
+      branches.push({y, angle, radius:.44 * y ** .87 * (.78 + random() * .23), lift:.035 + random() * .025, phase:random() * tau})
+    }
   }
   const layers = Array.from({ length:24 }, () => [])
   let paused = reducedMotion.matches
@@ -277,10 +294,10 @@
 
   function drawTree() {
     scene.clearRect(0, 0, width, height)
-    const scale = Math.min(width * 1.12, height * .79)
+    const scale = Math.min(width * 1.12, height * (width > 700 ? .84 : .79))
     if (scale <= 0) return
     const cx = width / 2
-    const top = height * .07
+    const top = height * (width > 700 ? .035 : .07)
     const floor = top + scale * 1.085
     const size = Math.max(.64, Math.min(scale / 430, 1.4))
     scene.save()
@@ -299,11 +316,39 @@
     scene.shadowColor = '#a9dfff'
     scene.lineWidth = 1.2
     scene.beginPath()
-    scene.ellipse(cx, floor, scale * .56, scale * .075, 0, 0, tau)
+    scene.ellipse(cx, floor, scale * .56, scale * .043, 0, 0, tau)
     scene.stroke()
     scene.restore()
     const cosine = Math.cos(rotation)
     const sine = Math.sin(rotation)
+    scene.save()
+    scene.lineCap = 'round'
+    for (const branch of branches) {
+      if (intro < 1 && branch.y < 1 - intro * 1.12) continue
+      const direction = branch.angle + rotation
+      const depth = Math.sin(direction)
+      const x = cx + Math.cos(direction) * branch.radius * scale
+      const y = top + scale * (branch.y + depth * branch.radius * .17)
+      const baseY = top + scale * (branch.y - branch.lift)
+      const opacity = .08 + (depth + 1) * .075
+      scene.strokeStyle = palette[1]
+      scene.globalAlpha = opacity * (.8 + .2 * Math.sin(time + branch.phase))
+      scene.lineWidth = Math.max(.5, scale * .0015)
+      scene.beginPath()
+      scene.moveTo(cx + Math.cos(direction) * branch.radius * scale * .18, baseY)
+      scene.quadraticCurveTo(cx + Math.cos(direction) * branch.radius * scale * .65, y - scale * .018, x, y + scale * .015)
+      scene.stroke()
+      for (let needle = 1; needle <= 4; needle++) {
+        const ratio = needle / 5
+        const nx = cx + Math.cos(direction) * branch.radius * scale * (.18 + .82 * ratio)
+        const ny = baseY + (y - baseY) * ratio
+        scene.beginPath()
+        scene.moveTo(nx, ny)
+        scene.lineTo(nx + Math.cos(direction + .5) * scale * .025 * y / (top + scale), ny + scale * (.012 + ratio * .01))
+        scene.stroke()
+      }
+    }
+    scene.restore()
     for (const layer of layers) layer.length = 0
     for (const p of particles) {
       if (intro < 1 && p.y < 1 - intro * 1.12) continue
