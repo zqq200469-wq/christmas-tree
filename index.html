@@ -114,6 +114,12 @@
   .stage.has-selection #tree { touch-action:none; }
   .music-credit { font-size:.72rem; color:#b7c4d3; line-height:1.5; }
   .music-credit a { color:#d8e5ee; }
+  .card-fields { text-align:left; display:grid; gap:.8rem; margin:1rem 0; }
+  .card-fields label { display:grid; gap:.3rem; color:#3d4d3b; font-size:.9rem; font-weight:600; }
+  .card-fields input, .card-fields textarea { width:100%; padding:.7rem; border:1px solid #a69472; border-radius:.35rem; color:#263e2e; background:#fffaf0; font:inherit; }
+  .card-fields textarea { min-height:9rem; resize:vertical; line-height:1.7; }
+  .card-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:.6rem; }
+  dialog .card-status { font-size:.85rem; margin:.75rem 0 0; min-height:1.5em; }
 </style>
 </head>
 <body>
@@ -165,9 +171,19 @@
 </main>
 <dialog id="card" aria-labelledby="card-title">
   <div class="seal" aria-hidden="true">✦</div>
-  <h2 id="card-title">给屏幕前的你</h2>
-  <p>今年冬天，送你一棵会发光的树。<br>愿你冷的时候有人惦记，<br>开心的时候有人分享。<br>圣诞快乐，天天也快乐！</p>
-  <form method="dialog"><button type="submit" class="quiet">合上来信</button></form>
+  <h2 id="card-title">写下你的祝福</h2>
+  <form id="greeting-form">
+    <div class="card-fields">
+      <label>收件人<input name="recipient" maxlength="80" placeholder="写给谁"></label>
+      <label>祝福文字<textarea name="message" maxlength="2000">今年冬天，送你一棵会发光的树。
+愿你冷的时候有人惦记，
+开心的时候有人分享。
+圣诞快乐，天天也快乐！</textarea></label>
+      <label>送件人<input name="sender" maxlength="80" placeholder="你的名字"></label>
+    </div>
+    <div class="card-actions"><button type="submit" class="letter">保存祝福</button><button type="button" class="quiet" id="close-card">合上来信</button></div>
+    <p class="card-status" id="card-status" role="status">祝福保存在当前设备和浏览器中。</p>
+  </form>
 </dialog>
 <script>
 (() => {
@@ -464,11 +480,35 @@
     if (typeof card.showModal === 'function') card.showModal()
     else card.setAttribute('open', '')
   })
-  card.querySelector('form').addEventListener('submit', event => {
-    if (typeof card.close !== 'function') {
-      event.preventDefault()
-      card.removeAttribute('open')
+  const greetingForm = document.querySelector('#greeting-form')
+  const cardStatus = document.querySelector('#card-status')
+  const defaultGreeting = greetingForm.elements.message.value
+  try {
+    const savedGreeting = JSON.parse(localStorage.getItem('winter-tree-greeting') || 'null')
+    if (savedGreeting && typeof savedGreeting === 'object') {
+      greetingForm.elements.recipient.value = savedGreeting.recipient || ''
+      greetingForm.elements.sender.value = savedGreeting.sender || ''
+      greetingForm.elements.message.value = typeof savedGreeting.message === 'string' ? savedGreeting.message : defaultGreeting
     }
+  } catch (error) {
+    cardStatus.textContent = '暂时无法读取保存的祝福。'
+  }
+  greetingForm.addEventListener('submit', event => {
+    event.preventDefault()
+    try {
+      localStorage.setItem('winter-tree-greeting', JSON.stringify({
+        recipient:greetingForm.elements.recipient.value,
+        sender:greetingForm.elements.sender.value,
+        message:greetingForm.elements.message.value
+      }))
+      cardStatus.textContent = '祝福已保存，下次用当前设备和浏览器打开即可查看。'
+    } catch (error) {
+      cardStatus.textContent = '保存失败，请检查浏览器存储设置。'
+    }
+  })
+  document.querySelector('#close-card').addEventListener('click', () => {
+    if (typeof card.close === 'function') card.close()
+    else card.removeAttribute('open')
   })
   card.addEventListener('click', event => {
     if (event.target !== card) return
