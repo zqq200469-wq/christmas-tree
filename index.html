@@ -404,7 +404,13 @@
       const x3 = Math.cos(angle) * radius
       const z3 = Math.sin(angle) * radius
       const depth = x3 * sine + z3 * cosine
-      star(cx + (x3 * cosine - z3 * sine) * scale / (1 - depth * .26), top + scale * (y + depth * .17), Math.max(7, scale * .025))
+      const progressToTop = Math.max(0, Math.min(1, (intro - .8) / .18))
+      const easing = progressToTop * progressToTop * (3 - 2 * progressToTop)
+      const movingX = cx + (x3 * cosine - z3 * sine) * scale / (1 - depth * .26)
+      const movingY = top + scale * (y + depth * .17)
+      const movingRadius = Math.max(7, scale * .025)
+      const finalRadius = Math.max(10, scale * .041)
+      star(movingX + (cx - movingX) * easing, movingY + (top - scale * .007 - movingY) * easing, movingRadius + (finalRadius - movingRadius) * easing)
     }
   }
 
