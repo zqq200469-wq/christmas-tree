@@ -366,6 +366,7 @@
   function render() {
     drawSnow()
     drawTree()
+    updateRestoredDecorations()
   }
   function animate(now) {
     const delta = last ? Math.min((now - last) / 1000, .05) : 0
@@ -434,6 +435,15 @@
   let decorations = []
   let selectedItem = null
   let selectedElement = null
+  const restoredDecorations = new Map()
+  function updateRestoredDecorations() {
+    for (const [element, item] of restoredDecorations) {
+      const appearance = Math.max(0, Math.min(1, (intro - (1 - item.y) * .82) / .16))
+      element.style.opacity = String(appearance)
+      element.style.pointerEvents = appearance < .8 ? 'none' : ''
+      if (appearance >= 1) restoredDecorations.delete(element)
+    }
+  }
   const touchPointers = new Set()
   let gestureHadPinch = false
   let pinchDistance = null
@@ -512,7 +522,7 @@
     render()
   }
   document.querySelectorAll('[data-color]').forEach(button => button.addEventListener('click', () => setColor(button.dataset.color)))
-  function showDecoration(item) {
+  function showDecoration(item, restored = false) {
     const ornament = document.createElement('div')
     ornament.className = item.blob ? 'video-decor' : 'ornament-item'
     ornament.tabIndex = 0
@@ -550,6 +560,10 @@
     })
     ornament.append(remove)
     stage.append(ornament)
+    if (restored && intro < 1) {
+      restoredDecorations.set(ornament, item)
+      updateRestoredDecorations()
+    }
     ornament.addEventListener('pointerdown', event => {
       if (event.target === remove || gestureHadPinch) return
       selectDecoration(item, ornament)
@@ -634,7 +648,7 @@
         if (!read.result) return
         setColor(read.result.color)
         decorations = read.result.decorations || []
-        decorations.forEach(showDecoration)
+        decorations.forEach(item => showDecoration(item, true))
         status.textContent = '已加载这台设备上保存的圣诞树。'
       }
       read.onerror = () => { status.textContent = '读取保存内容失败，请检查浏览器存储设置。' }
