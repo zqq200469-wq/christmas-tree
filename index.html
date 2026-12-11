@@ -164,7 +164,8 @@
       <button type="button" class="asset" data-decoration="sock"><span>🧦</span><small>圣诞袜</small></button>
     </div>
     <div class="scale-controls"><span>选中装饰后调整大小</span><button type="button" id="smaller" aria-label="缩小选中装饰" disabled>−</button><button type="button" id="larger" aria-label="放大选中装饰" disabled>＋</button></div>
-    <div class="tool-row"><button type="button" class="quiet" id="add-video">＋ 添加视频</button><input type="file" id="video-file" accept="video/*" hidden><button type="button" class="letter" id="save">保存圣诞树</button></div>
+    <div class="tool-row"><button type="button" class="quiet" id="add-video">＋ 添加视频</button><input type="file" id="video-file" accept="video/*" hidden><button type="button" class="letter" id="save">保存圣诞树</button><button type="button" class="letter" id="share-tree">生成送礼链接</button></div>
+    <div id="share-result" hidden><p>复制专属链接发给对方，对方打开就能看到你的装扮和祝福。</p><textarea id="share-link" readonly rows="3" aria-label="专属送礼链接" style="width:100%;font:inherit;padding:.6rem;background:#071a13;color:#fff;border:1px solid #c8aa70;border-radius:.4rem"></textarea><button type="button" class="quiet" id="copy-link">复制链接</button></div>
     <p class="status" id="status" role="status">保存后可在当前设备和浏览器中再次打开。</p>
     <p class="music-credit">音乐：《Silent Night》 · Kevin MacLeod · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> · <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100075" target="_blank" rel="noopener">作品来源</a>（音频转为 MP3）</p>
   </section>
@@ -526,6 +527,7 @@
   let decorations = []
   let selectedItem = null
   let selectedElement = null
+  let sharedTree = null
   const restoredDecorations = new Map()
   function updateRestoredDecorations() {
     for (const [element, item] of restoredDecorations) {
@@ -596,6 +598,22 @@
   for (const [name, paths] of Object.entries(lineArt)) {
     decorationArt[name] = '<svg viewBox="0 0 80 80" aria-hidden="true" fill="none" stroke="#f6d998" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 4px #e0b957)">' + paths + '</svg>'
   }
+  try {
+    const match = location.hash.match(/^#gift=([A-Za-z0-9_-]+)$/)
+    if (match) {
+      const base64 = match[1].replace(/-/g,'+').replace(/_/g,'/')
+      const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+      const data = JSON.parse(new TextDecoder().decode(bytes))
+      if (data.version === 1 && colors[data.color] && Array.isArray(data.decorations) && data.decorations.length <= 150 &&
+          data.decorations.every(item => Object.prototype.hasOwnProperty.call(decorationArt, item.kind) && Number.isFinite(item.x) && Number.isFinite(item.y) && Number.isFinite(item.scale))) {
+        sharedTree = data
+        const greeting = data.greeting || {}
+        greetingForm.elements.recipient.value = String(greeting.recipient || '').slice(0,80)
+        greetingForm.elements.sender.value = String(greeting.sender || '').slice(0,80)
+        greetingForm.elements.message.value = String(greeting.message || '').slice(0,2000)
+      }
+    }
+  } catch (error) { status.textContent = '送礼链接内容无法读取，请联系发送人重新生成。' }
   document.querySelectorAll('[data-decoration]').forEach(button => {
     const preview = button.querySelector('span')
     preview.innerHTML = decorationArt[button.dataset.decoration]
@@ -736,7 +754,7 @@
       const transaction = database.transaction('tree', 'readonly')
       const read = transaction.objectStore('tree').get('saved')
       read.onsuccess = () => {
-        if (!read.result) return
+        if (sharedTree || !read.result) return
         setColor(read.result.color)
         decorations = read.result.decorations || []
         decorations.forEach(item => showDecoration(item, true))
@@ -748,6 +766,47 @@
   } catch (error) {
     status.textContent = '无法使用浏览器存储，保存功能不可用。'
   }
+  if (sharedTree) {
+    setColor(sharedTree.color)
+    decorations = sharedTree.decorations.map(item => ({
+      kind:item.kind, x:Math.max(0,Math.min(1,item.x)), y:Math.max(0,Math.min(1,item.y)),
+      scale:Math.max(.4,Math.min(2.5,item.scale))
+    }))
+    decorations.forEach(item => showDecoration(item, true))
+    status.textContent = '你收到了一棵专门装扮的圣诞树。'
+  }
+  document.querySelector('#share-tree').addEventListener('click', () => {
+    if (decorations.some(item => item.blob)) {
+      status.textContent = '视频装饰保存在本机，暂时无法通过链接发送。请移除视频后生成链接。'
+      return
+    }
+    if (location.protocol === 'file:') {
+      status.textContent = '请打开网页版生成送礼链接。'
+      return
+    }
+    const data = {
+      version:1, color:selectedColor,
+      decorations:decorations.map(item => ({kind:item.kind,x:item.x,y:item.y,scale:item.scale || 1})),
+      greeting:{recipient:greetingForm.elements.recipient.value,sender:greetingForm.elements.sender.value,message:greetingForm.elements.message.value}
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(data))
+    let binary = ''
+    bytes.forEach(byte => { binary += String.fromCharCode(byte) })
+    const encoded = btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+    const link = location.origin + location.pathname + '#gift=' + encoded
+    if (link.length > 12000) {
+      status.textContent = '祝福或装饰过多，请缩短文字或减少装饰后重试。'
+      return
+    }
+    document.querySelector('#share-link').value = link
+    document.querySelector('#share-result').hidden = false
+    status.textContent = '送礼链接已生成，复制后发给对方。'
+  })
+  document.querySelector('#copy-link').addEventListener('click', async () => {
+    const field = document.querySelector('#share-link')
+    try { await navigator.clipboard.writeText(field.value); status.textContent = '链接已复制，可以发送给对方。' }
+    catch (error) { field.focus(); field.select(); status.textContent = '请长按或使用复制功能复制选中的链接。' }
+  })
   document.querySelector('#save').addEventListener('click', () => {
     if (!database) { status.textContent = '保存功能尚未准备好，请检查浏览器存储设置。'; return }
     const transaction = database.transaction('tree', 'readwrite')
