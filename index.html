@@ -628,7 +628,7 @@
     document.querySelectorAll('[data-color]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.color === name))
     })
-    render()
+    if (width !== undefined) render()
   }
   document.querySelectorAll('[data-color]').forEach(button => button.addEventListener('click', () => setColor(button.dataset.color)))
   function showDecoration(item, restored = false) {
