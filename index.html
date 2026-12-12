@@ -775,7 +775,7 @@
     decorations.forEach(item => showDecoration(item, true))
     status.textContent = '你收到了一棵专门装扮的圣诞树。'
   }
-  document.querySelector('#share-tree').addEventListener('click', () => {
+  document.querySelector('#share-tree').addEventListener('click', async () => {
     if (decorations.some(item => item.blob)) {
       status.textContent = '视频装饰保存在本机，暂时无法通过链接发送。请移除视频后生成链接。'
       return
@@ -798,9 +798,24 @@
       status.textContent = '祝福或装饰过多，请缩短文字或减少装饰后重试。'
       return
     }
-    document.querySelector('#share-link').value = link
-    document.querySelector('#share-result').hidden = false
-    status.textContent = '送礼链接已生成，复制后发给对方。'
+    const button = document.querySelector('#share-tree')
+    button.disabled = true
+    status.textContent = '正在生成短链接，首次使用可能需要等待约一分钟。'
+    try {
+      const response = await fetch('https://tree-gift-shortener.onrender.com/shorten', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url:link})
+      })
+      const result = await response.json()
+      if (!response.ok || !/^https:\/\/tinyurl\.com\/[A-Za-z0-9]+$/.test(result.url)) throw new Error('shortening failed')
+      document.querySelector('#share-link').value = result.url
+      status.textContent = '短链接已生成，复制后发给对方。'
+    } catch (error) {
+      document.querySelector('#share-link').value = link
+      status.textContent = '短链接服务暂时不可用，已生成完整链接，可以复制发送。'
+    } finally {
+      document.querySelector('#share-result').hidden = false
+      button.disabled = false
+    }
   })
   document.querySelector('#copy-link').addEventListener('click', async () => {
     const field = document.querySelector('#share-link')
