@@ -806,7 +806,7 @@
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url:link})
       })
       const result = await response.json()
-      if (!response.ok || !/^https:\/\/tinyurl\.com\/[A-Za-z0-9]+$/.test(result.url)) throw new Error('shortening failed')
+      if (!response.ok || !/^https:\/\/tree-gift-shortener\.onrender\.com\/g\/[A-Za-z0-9]+$/.test(result.url)) throw new Error('shortening failed')
       document.querySelector('#share-link').value = result.url
       status.textContent = '短链接已生成，复制后发给对方。'
     } catch (error) {
