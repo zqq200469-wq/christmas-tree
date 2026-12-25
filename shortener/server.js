@@ -1,5 +1,5 @@
 const http = require('node:http')
-const mediaGifts = process.env.GIFT_DATA_DIR ? require('./media-gifts.cjs') : null
+const mediaGifts = process.env.GIFT_DATABASE_URL ? require('./media-gifts.cjs') : null
 
 const allowedOrigin = 'https://christmas-tree-72oz.onrender.com'
 function respond(response, status, body) {
