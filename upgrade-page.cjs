@@ -23,7 +23,7 @@ exports.upgradePage = function upgradePage(source) {
   mediaView.addEventListener('close', () => mediaContent.replaceChildren())
   const mediaTypes = {photo:['image/jpeg','image/png','image/webp'],video:['video/mp4','video/webm']}
   const megabyte = 1024 * 1024
-  const incomingGift = location.hash.match(/^#media-gift=([a-f0-9]{32})$/)?.[1]
+  const incomingGift = location.hash.match(/^#(?:media-gift=([a-f0-9]{32})|m=([A-Za-z0-9_-]{12}))$/)?.slice(1).find(Boolean)
   const isMedia = item => Boolean(item.blob || item.mediaUrl)
   function applyGreeting(greeting = {}) {
     greetingForm.elements.recipient.value = String(greeting.recipient || '').slice(0,80)
@@ -171,8 +171,9 @@ exports.upgradePage = function upgradePage(source) {
           status.textContent = result.error || '上传失败，请重试。'
           return
         }
-        if (!/^[a-f0-9]{32}$/.test(result.id)) throw new Error()
-        shareField.value = location.origin + location.pathname + '#media-gift=' + result.id
+        const shortId = /^[A-Za-z0-9_-]{12}$/.test(result.id)
+        if (!shortId && !/^[a-f0-9]{32}$/.test(result.id)) throw new Error()
+        shareField.value = location.origin + location.pathname + (shortId ? '#m=' : '#media-gift=') + result.id
         shareResult.hidden = false
         status.textContent = '送礼链接已生成，复制后发给对方。'
       } catch {
