@@ -115,7 +115,7 @@ async function createGift(req,res) {
     const gift = await parseGift(form)
     await ensureSchema()
     const client = await pool.connect()
-    const id = randomBytes(16).toString('hex')
+    const id = randomBytes(9).toString('base64url')
     try {
       await client.query('BEGIN')
       await client.query('SELECT pg_advisory_xact_lock(6418401)')
@@ -196,7 +196,7 @@ module.exports = async function handleMediaGifts(req,res) {
     const path = req.url.split('?')[0]
     if (path === '/api/gifts' && req.method === 'POST') return await createGift(req,res)
     if (!['GET','HEAD'].includes(req.method)) return json(res,405,{error:'此路径不支持该请求方式。'})
-    const match = /^\/api\/gifts\/([a-f0-9]{32})(?:\/media\/(\d{1,2}))?$/.exec(path)
+    const match = /^\/api\/gifts\/((?:[a-f0-9]{32}|[A-Za-z0-9_-]{12}))(?:\/media\/(\d{1,2}))?$/.exec(path)
     if (!match) return json(res,404,{error:'找不到这个页面。'})
     await ensureSchema()
     const {rows:[record]} = await pool.query('SELECT manifest FROM gifts WHERE id=$1',[match[1]])
