@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: christmas-tree-media
+    runtime: node
+    plan: starter
+    buildCommand: node --check server.cjs
+    startCommand: node server.cjs
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: GIFT_DATA_DIR
+        value: /var/data/gifts
+    disk:
+      name: gifts
+      mountPath: /var/data
+      sizeGB: 1
