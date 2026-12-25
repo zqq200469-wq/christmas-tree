@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: christmas-tree
+    runtime: static
+    buildCommand: node build-static.cjs
+    staticPublishPath: ./dist
+  - type: web
+    name: tree-gift-shortener
+    runtime: node
+    region: oregon
+    rootDir: shortener
+    plan: free
+    buildCommand: npm install --omit=dev && node --check server.js && node --check media-gifts.cjs
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: GIFT_DATABASE_URL
+        fromDatabase:
+          name: christmas-tree-gifts
+          property: connectionString
+databases:
+  - name: christmas-tree-gifts
+    plan: free
+    region: oregon
+    ipAllowList: []
