@@ -1,25 +1,28 @@
-const {createReadStream, mkdirSync, readFileSync, readdirSync, statSync} = require('node:fs')
-const {mkdir, rename, rm, writeFile, readFile} = require('node:fs/promises')
-const {resolve, join} = require('node:path')
 const {Readable} = require('node:stream')
 const {randomBytes} = require('node:crypto')
 
-const storage = resolve(process.env.GIFT_DATA_DIR || join(__dirname, 'gift-data'))
+const {Pool} = require('pg')
+const pool = new Pool({connectionString:process.env.GIFT_DATABASE_URL,max:5})
+let schema
+function ensureSchema() {
+  schema ||= pool.query(`
+    CREATE TABLE IF NOT EXISTS gifts (
+      id text PRIMARY KEY, manifest jsonb NOT NULL, size integer NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS gift_media (
+      gift_id text NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
+      idx integer NOT NULL, bytes bytea NOT NULL, PRIMARY KEY(gift_id,idx)
+    );
+  `).catch(error => { schema = undefined; throw error })
+  return schema
+}
 const MB = 1024 * 1024
 const maxTotal = 40 * MB
 const maxRequest = maxTotal + 65536
 const quota = 750 * MB
-const giftId = /^[a-f0-9]{32}$/
 const colors = ['silver','green','pink','blue','purple','gold']
 const ornaments = ['gingerbread','hat','star','gift','candy','bell','snow','sock']
 const mimeTypes = ['image/jpeg','image/png','image/webp','video/mp4','video/webm']
-mkdirSync(storage, {recursive:true})
-let used = 0
-for (const entry of readdirSync(storage)) {
-  if (!giftId.test(entry)) continue
-  const folder = join(storage, entry)
-  for (const name of readdirSync(folder)) used += statSync(join(folder,name)).size
-}
 let inFlight = 0
 const writeAttempts = new Map()
 
@@ -104,34 +107,41 @@ async function createGift(req,res) {
   attempt.count++
   writeAttempts.set(client,attempt)
   inFlight++
-  let pending
-  let reserved = 0
   try {
     const request = new Request('http://localhost/api/gifts',{
       method:'POST',headers:{'Content-Type':contentType},body:Readable.toWeb(req),duplex:'half'
     })
     const form = await request.formData().catch(() => { throw invalid('文件上传中断，请重试。') })
     const gift = await parseGift(form)
-    if (used + gift.size > quota) return json(res,507,{error:'礼物存储空间已满，请联系网站管理员。'})
-    used += gift.size
-    reserved = gift.size
+    await ensureSchema()
+    const client = await pool.connect()
     const id = randomBytes(16).toString('hex')
-    pending = join(storage,'.pending-' + id)
-    await mkdir(pending)
-    for (const [index,file] of gift.files.entries()) await writeFile(join(pending,String(index)),file.bytes)
-    await writeFile(join(pending,'gift.json'),gift.manifest)
-    await rename(pending,join(storage,id))
-    pending = undefined
-    reserved = 0
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(6418401)')
+      const {rows:[{used}]} = await client.query('SELECT COALESCE(SUM(size),0) AS used FROM gifts')
+      if (Number(used) + gift.size > quota) {
+        await client.query('ROLLBACK')
+        return json(res,507,{error:'礼物存储空间已满，请联系网站管理员。'})
+      }
+      await client.query('INSERT INTO gifts (id,manifest,size) VALUES ($1,$2,$3)',[id,gift.manifest,gift.size])
+      for (const [index,file] of gift.files.entries()) {
+        await client.query('INSERT INTO gift_media (gift_id,idx,bytes) VALUES ($1,$2,$3)',[id,index,file.bytes])
+      }
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(console.error)
+      throw error
+    } finally {
+      client.release()
+    }
     json(res,201,{id})
   } finally {
     inFlight--
-    used -= reserved
-    if (pending) await rm(pending,{recursive:true,force:true}).catch(console.error)
   }
 }
 
-function sendMedia(req,res,path,type,size) {
+async function sendMedia(req,res,id,index,type,size) {
   const headers = {
     'Content-Type':type,'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600',
     'Content-Security-Policy':"default-src 'none'; sandbox"
@@ -155,12 +165,17 @@ function sendMedia(req,res,path,type,size) {
     headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size
   }
   headers['Content-Length'] = end - start + 1
+  let bytes
+  if (req.method !== 'HEAD') {
+    const {rows:[media]} = await pool.query(
+      'SELECT substring(bytes FROM $3 FOR $4) AS bytes FROM gift_media WHERE gift_id=$1 AND idx=$2',
+      [id,index,start + 1,end - start + 1]
+    )
+    if (!media) return json(res,404,{error:'找不到这个挂饰。'})
+    bytes = media.bytes
+  }
   res.writeHead(req.headers.range ? 206 : 200, headers)
-  if (req.method === 'HEAD') return res.end()
-  const stream = createReadStream(path,{start,end})
-  stream.on('error',() => res.destroy())
-  res.on('close',() => stream.destroy())
-  stream.pipe(res)
+  res.end(bytes)
 }
 
 module.exports = async function handleMediaGifts(req,res) {
@@ -183,14 +198,16 @@ module.exports = async function handleMediaGifts(req,res) {
     if (!['GET','HEAD'].includes(req.method)) return json(res,405,{error:'此路径不支持该请求方式。'})
     const match = /^\/api\/gifts\/([a-f0-9]{32})(?:\/media\/(\d{1,2}))?$/.exec(path)
     if (!match) return json(res,404,{error:'找不到这个页面。'})
-    const folder = join(storage,match[1])
-    const gift = JSON.parse(await readFile(join(folder,'gift.json'),'utf8'))
+    await ensureSchema()
+    const {rows:[record]} = await pool.query('SELECT manifest FROM gifts WHERE id=$1',[match[1]])
+    if (!record) return json(res,404,{error:'找不到这份礼物。'})
+    const gift = record.manifest
     if (match[2] === undefined) return json(res,200,gift)
     const index = Number(match[2])
     const type = gift.media[index]
     if (!mimeTypes.includes(type)) return json(res,404,{error:'找不到这个挂饰。'})
     const media = gift.decorations.find(item => item.mediaIndex === index)
-    sendMedia(req,res,join(folder,String(index)),type,media.mediaSize)
+    return await sendMedia(req,res,match[1],index,type,media.mediaSize)
   } catch (error) {
     if (res.headersSent) return res.destroy()
     if (error.status) return json(res,error.status,{error:error.message})
