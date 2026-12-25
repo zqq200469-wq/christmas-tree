@@ -1,4 +1,5 @@
 const http = require('node:http')
+const mediaGifts = process.env.GIFT_DATA_DIR ? require('./media-gifts.cjs') : null
 
 const allowedOrigin = 'https://christmas-tree-72oz.onrender.com'
 function respond(response, status, body) {
@@ -12,6 +13,7 @@ function respond(response, status, body) {
   response.end(JSON.stringify(body))
 }
 http.createServer((request, response) => {
+  if (mediaGifts && /^\/api\/gifts(?:\/|\?|$)/.test(request.url)) return mediaGifts(request,response)
   if (request.method === 'OPTIONS') return respond(response, 200, {})
   if (request.method === 'GET' && request.url === '/health') return respond(response, 200, {ok:true})
   const match = request.method === 'GET' && /^\/g\/([A-Za-z0-9]{1,30})$/.exec(request.url)
